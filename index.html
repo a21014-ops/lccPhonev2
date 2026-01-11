@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>My AI Phone</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --bg-blur: blur(20px);
+            --glass-light: rgba(255, 255, 255, 0.25);
+            --glass-dark: rgba(0, 0, 0, 0.5);
+            --text-main: #000;
+            --text-sub: #666;
+            --radius-app: 16px;
+            --radius-widget: 24px;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; outline: none; }
+        body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif; overflow: hidden; background: #000; color: #333; }
+
+        /* 壁纸容器 */
+        #wallpaper {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background-image: url('https://i.postimg.cc/Rh7VgRhc/IMG-0141.jpg');
+            background-size: cover; background-position: center;
+            z-index: -1; transition: transform 0.3s;
+        }
+
+        /* 主容器 */
+        #app-container {
+            width: 100%; height: 100vh; position: relative;
+            display: flex; flex-direction: column;
+            padding-top: 50px; /* 给灵动岛留位置 */
+        }
+
+        /* --- 灵动岛 --- */
+        #dynamic-island {
+            position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
+            width: 120px; height: 35px; background: #000;
+            border-radius: 20px; z-index: 1000;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            color: white; display: flex; align-items: center; justify-content: space-between;
+            overflow: hidden; padding: 0 5px; cursor: pointer;
+        }
+        #dynamic-island.expanded {
+            width: 92%; height: 160px; border-radius: 35px; padding: 20px;
+            flex-direction: column; justify-content: center;
+        }
+        .island-content { display: none; width: 100%; }
+        .island-mini { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 0 10px; }
+        .island-mini .waveform { display: flex; gap: 2px; align-items: center; height: 15px; }
+        .island-mini .bar { width: 3px; background: #0f0; animation: bounce 1s infinite; border-radius: 2px; }
+        @keyframes bounce { 0%, 100% { height: 5px; } 50% { height: 15px; } }
+
+        #dynamic-island.expanded .island-mini { display: none; }
+        #dynamic-island.expanded .island-content { display: flex; flex-direction: column; gap: 10px; }
+        
+        .island-info { display: flex; gap: 15px; align-items: center; }
+        .island-cover { width: 50px; height: 50px; border-radius: 10px; background: #333; background-size: cover; }
+        .island-text h4 { margin: 0; font-size: 16px; color: #fff; }
+        .island-text p { margin: 0; font-size: 12px; color: #aaa; }
+        .island-controls { display: flex; justify-content: space-around; width: 100%; font-size: 24px; margin-top: 10px; }
+
+        /* --- 页面切换逻辑 --- */
+        .page {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            padding-top: 60px; padding-bottom: 90px;
+            overflow-y: auto; overflow-x: hidden;
+            opacity: 0; pointer-events: none; transform: scale(0.95);
+            transition: all 0.3s ease;
+        }
+        .page.active { opacity: 1; pointer-events: auto; transform: scale(1); }
+
+        /* --- 首页 --- */
+        #home-screen { padding: 60px 20px 100px 20px; }
+
+        /* User Widget */
+        .widget-user {
+            width: 100%; height: 180px; 
+            background: rgba(255,255,255,0.7);
+            border-radius: var(--radius-widget);
+            margin-bottom: 20px; position: relative; overflow: hidden;
+            backdrop-filter: var(--bg-blur);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        .user-bg {
+            height: 60%; width: 100%; background: #ccc; background-size: cover; background-position: center;
+            mask-image: linear-gradient(to bottom, black 20%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, black 20%, transparent 100%);
+            cursor: pointer;
+        }
+        .user-avatar {
+            width: 70px; height: 70px; border-radius: 50%;
+            background: #fff; position: absolute; top: 35%; left: 50%; transform: translateX(-50%);
+            border: 3px solid #fff; background-size: cover; background-position: center;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1); cursor: pointer;
+        }
+        .user-info { text-align: center; margin-top: 25px; }
+        .editable { border-bottom: 1px dashed transparent; transition: 0.2s; min-width: 50px; display: inline-block; }
+        .editable:focus { border-bottom: 1px dashed #333; outline: none; }
+        .user-name { font-weight: bold; font-size: 18px; color: #333; }
+        .user-bio { font-size: 12px; color: #666; margin-top: 4px; }
+
+        /* 中间区域 Grid */
+        .mid-section { display: flex; gap: 15px; height: 160px; margin-bottom: 20px; }
+        
+        /* 纪念日 Widget */
+        .widget-anniversary {
+            flex: 1; background: rgba(255,255,255,0.7);
+            border-radius: var(--radius-widget);
+            backdrop-filter: var(--bg-blur);
+            padding: 15px; display: flex; flex-direction: column; justify-content: center; align-items: center;
+            position: relative; overflow: hidden; text-align: center;
+        }
+        .anni-bg { position: absolute; top:0; left:0; width:100%; height:100%; background-size: cover; opacity: 0.3; z-index: -1; }
+        .anni-days { font-size: 36px; font-weight: 800; color: #333; cursor: pointer; }
+        .anni-label { font-size: 12px; color: #555; }
+        
+        /* 4个App Grid */
+        .app-grid-box { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .app-item { display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        .app-icon {
+            width: 55px; height: 55px; background: rgba(255,255,255,0.9);
+            border-radius: 14px; margin-bottom: 5px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 24px; color: #333;
+            background-size: cover; background-position: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+            transition: transform 0.1s;
+        }
+        .app-icon:active { transform: scale(0.9); }
+        .app-name { font-size: 10px; color: #333; font-weight: 500; }
+
+        /* --- 底部 Dock (固定) --- */
+        #dock {
+            position: fixed; bottom: 20px; left: 15px; right: 15px;
+            height: 85px;
+            background: rgba(255, 255, 255, 0.45);
+            backdrop-filter: blur(25px);
+            border-radius: 35px;
+            display: flex; justify-content: space-around; align-items: center;
+            z-index: 900;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.1);
+        }
+        .dock-icon {
+            width: 55px; height: 55px; background: #fff;
+            border-radius: 14px; 
+            display: flex; align-items: center; justify-content: center; font-size: 24px;
+            color: #333; cursor: pointer; transition: transform 0.2s;
+        }
+        .dock-icon:active { transform: scale(0.85); }
+        .dock-icon.music-active { background: #333; color: #fff; }
+
+        /* --- 音乐 App 界面 --- */
+        #music-screen { background: #fff; z-index: 100; display: flex; flex-direction: column; }
+        .music-header { padding: 20px; font-size: 24px; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+        
+        /* 唱片机 */
+        .player-view { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; }
+        .cd-wrapper {
+            width: 260px; height: 260px; border-radius: 50%;
+            background: #111; box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            display: flex; align-items: center; justify-content: center;
+            animation: rotate 10s linear infinite;
+            animation-play-state: paused;
+            position: relative;
+        }
+        .cd-wrapper.playing { animation-play-state: running; }
+        .cd-img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; opacity: 0.8; }
+        .cd-hole { position: absolute; width: 40px; height: 40px; background: #fff; border-radius: 50%; }
+        
+        @keyframes rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+        .song-info-lg { text-align: center; margin-top: 30px; margin-bottom: 20px; }
+        .song-info-lg h2 { font-size: 22px; margin: 0; }
+        .song-info-lg p { color: #888; margin: 5px 0 0 0; }
+
+        .progress-container { width: 100%; margin-bottom: 20px; }
+        .progress-bar { width: 100%; height: 4px; background: #eee; border-radius: 2px; position: relative; }
+        .progress-fill { height: 100%; background: #333; width: 0%; border-radius: 2px; }
+        .time-labels { display: flex; justify-content: space-between; font-size: 10px; color: #999; margin-top: 5px; }
+
+        .controls-lg { display: flex; align-items: center; justify-content: space-between; width: 80%; font-size: 28px; color: #333; }
+        .play-btn-lg { font-size: 50px; }
+
+        /* 歌单列表 */
+        .playlist-container { padding: 20px; height: 300px; overflow-y: auto; background: #fafafa; border-radius: 20px 20px 0 0; }
+        .song-item { display: flex; align-items: center; padding: 10px 0; border-bottom: 1px solid #eee; }
+        .song-item img { width: 40px; height: 40px; border-radius: 5px; margin-right: 10px; background: #333; }
+        .song-details { flex: 1; }
+        .song-title { font-size: 14px; font-weight: 600; }
+        .song-artist { font-size: 12px; color: #888; }
+        .delete-btn { color: #ff3b30; font-size: 12px; padding: 5px; }
+
+        /* 添加歌曲 Modal */
+        #add-song-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 2000;
+            display: none; align-items: center; justify-content: center;
+        }
+        .modal-content {
+            background: #fff; width: 85%; padding: 20px; border-radius: 20px;
+            display: flex; flex-direction: column; gap: 10px;
+        }
+        .modal-content input { padding: 10px; border: 1px solid #eee; border-radius: 8px; }
+        .modal-btn { padding: 12px; background: #000; color: #fff; border: none; border-radius: 8px; font-weight: bold; margin-top: 10px; }
+
+        /* 隐藏的文件输入 */
+        input[type="file"] { display: none; }
+        
+        /* 简单的返回键 */
+        .back-btn { position: absolute; top: 20px; left: 20px; font-size: 24px; z-index: 200; cursor: pointer;}
+    </style>
+</head>
+<body>
+
+    <input type="file" id="upload-user-bg" accept="image/*">
+    <input type="file" id="upload-user-avatar" accept="image/*">
+    <input type="file" id="upload-anni-bg" accept="image/*">
+
+    <div id="wallpaper"></div>
+
+    <div id="app-container">
+        
+        <div id="dynamic-island" onclick="toggleIsland()">
+            <div class="island-mini">
+                <div style="width:20px;"></div> <div class="waveform" id="island-wave">
+                    <div class="bar"></div><div class="bar"></div><div class="bar"></div><div class="bar"></div>
+                </div>
+            </div>
+            <div class="island-content">
+                <div class="island-info">
+                    <div class="island-cover" id="island-cover-img"></div>
+                    <div class="island-text">
+                        <h4 id="island-title">Song Name</h4>
+                        <p id="island-artist">Artist</p>
+                    </div>
+                </div>
+                <div class="island-controls">
+                    <i class="fas fa-backward" onclick="prevSong(event)"></i>
+                    <i class="fas fa-play" id="island-play-btn" onclick="togglePlay(event)"></i>
+                    <i class="fas fa-forward" onclick="nextSong(event)"></i>
+                </div>
+            </div>
+        </div>
+
+        <div id="home-screen" class="page active">
+            
+            <div class="widget-user">
+                <div class="user-bg" id="user-bg-display" onclick="document.getElementById('upload-user-bg').click()"></div>
+                <div class="user-avatar" id="user-avatar-display" onclick="document.getElementById('upload-user-avatar').click()"></div>
+                <div class="user-info">
+                    <div class="user-name editable" contenteditable="true" id="user-name-text">User Name</div>
+                    <div class="user-bio editable" contenteditable="true" id="user-bio-text">Tap to edit bio...</div>
+                </div>
+            </div>
+
+            <div class="mid-section">
+                <div class="widget-anniversary">
+                    <div class="anni-bg" id="anni-bg-display"></div> <div class="anni-label editable" contenteditable="true" id="anni-title-text">Anniversary</div>
+                    <div class="anni-days" onclick="setAnniversaryDate()" id="anni-days-display">0</div>
+                    <div class="anni-label">DAYS</div>
+                    <button style="position: absolute; bottom: 5px; right: 5px; opacity: 0; width: 20px; height: 20px;" onclick="document.getElementById('upload-anni-bg').click()">Img</button>
+                </div>
+
+                <div class="app-grid-box">
+                    <div class="app-item">
+                        <div class="app-icon" style="background-image: url('https://i.postimg.cc/YCrQTtZh/IMG_0586.jpg');"><i class="fas fa-brain" style="color:#333; text-shadow: 0 0 10px white;"></i></div>
+                        <div class="app-name">记忆</div>
+                    </div>
+                    <div class="app-item">
+                        <div class="app-icon" style="background-image: url('https://i.postimg.cc/4xfpjXqz/IMG_0587.jpg');"><i class="fas fa-book" style="color:#333; text-shadow: 0 0 10px white;"></i></div>
+                        <div class="app-name">世界书</div>
+                    </div>
+                    <div class="app-item">
+                        <div class="app-icon" style="background-image: url('https://i.postimg.cc/x16L2WV8/IMG_0588.jpg');"><i class="fas fa-magic" style="color:#333; text-shadow: 0 0 10px white;"></i></div>
+                        <div class="app-name">美化</div>
+                    </div>
+                    <div class="app-item">
+                        <div class="app-icon" style="background-image: url('https://i.postimg.cc/Mp91ShJc/IMG_0589.jpg');"><i class="fas fa-code" style="color:#333; text-shadow: 0 0 10px white;"></i></div>
+                        <div class="app-name">API</div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="text-align:center; color: #fff; opacity: 0.5; font-size: 10px; margin-top: 20px;">
+                Designed for AI Character Chat
+            </div>
+        </div>
+
+        <div id="music-screen" class="page">
+            <div class="back-btn" onclick="navigateTo('home')"><i class="fas fa-chevron-down"></i></div>
+            
+            <div class="player-view">
+                <div class="cd-wrapper" id="cd-player">
+                    <img src="" class="cd-img" id="main-cover">
+                    <div class="cd-hole"></div>
+                </div>
+                
+                <div class="song-info-lg">
+                    <h2 id="main-title">Song Title</h2>
+                    <p id="main-artist">Artist Name</p>
+                </div>
+
+                <div class="progress-container">
+                    <div class="progress-bar">
+                        <div class="progress-fill" id="progress-fill"></div>
+                    </div>
+                    <div class="time-labels">
+                        <span id="curr-time">0:00</span>
+                        <span id="total-time">0:00</span>
+                    </div>
+                </div>
+
+                <div class="controls-lg">
+                    <i class="fas fa-redo-alt" onclick="toggleLoop(this)"></i>
+                    <i class="fas fa-step-backward" onclick="prevSong()"></i>
+                    <i class="fas fa-play-circle play-btn-lg" id="main-play-btn" onclick="togglePlay()"></i>
+                    <i class="fas fa-step-forward" onclick="nextSong()"></i>
+                    <i class="fas fa-heart" style="color: #ccc;" onclick="this.style.color = this.style.color === 'red' ? '#ccc' : 'red'"></i>
+                </div>
+            </div>
+
+            <div class="playlist-container">
+                <div style="display:flex; justify-content:space-between; margin-bottom:15px;">
+                    <b>播放列表</b>
+                    <i class="fas fa-plus" onclick="document.getElementById('add-song-modal').style.display='flex'"></i>
+                </div>
+                <div id="playlist-items"></div>
+            </div>
+        </div>
+
+        <div id="dock">
+            <div class="dock-icon" onclick="alert('聊天功能接入 API 后可用')"><i class="fas fa-comment"></i></div>
+            <div class="dock-icon"><i class="fas fa-camera-retro"></i></div>
+            <div class="dock-icon"><i class="fas fa-book-open"></i></div>
+            <div class="dock-icon" onclick="navigateTo('music')"><i class="fas fa-music"></i></div>
+        </div>
+
+    </div>
+
+    <div id="add-song-modal">
+        <div class="modal-content">
+            <h3>添加歌曲</h3>
+            <input type="text" id="new-song-name" placeholder="歌名">
+            <input type="text" id="new-song-artist" placeholder="歌手">
+            <input type="text" id="new-song-url" placeholder="MP3 链接">
+            <input type="text" id="new-song-cover" placeholder="封面图片链接 (可选)">
+            <button class="modal-btn" onclick="addSong()">确定添加</button>
+            <button class="modal-btn" style="background:#eee; color:#333;" onclick="document.getElementById('add-song-modal').style.display='none'">取消</button>
+        </div>
+    </div>
+
+    <audio id="audio-player"></audio>
+
+<script>
+    // --- 数据持久化工具 ---
+    const DB = {
+        save: (key, val) => localStorage.setItem(key, JSON.stringify(val)),
+        get: (key) => JSON.parse(localStorage.getItem(key)),
+        saveText: (key, val) => localStorage.setItem(key, val),
+        getText: (key) => localStorage.getItem(key)
+    };
+
+    // --- 全局状态 ---
+    let currentSongIndex = 0;
+    let isPlaying = false;
+    let isLoop = false;
+    const audio = document.getElementById('audio-player');
+
+    // 默认数据
+    const defaultPlaylist = [{
+        name: "察觉 TC",
+        artist: "Unknown",
+        url: "https://files.catbox.moe/f02i2d.mp3",
+        cover: "https://i.postimg.cc/FHwCvd46/IMG-9309.jpg"
+    }];
+
+    let playlist = DB.get('playlist') || defaultPlaylist;
+
+    // --- 初始化 ---
+    window.onload = function() {
+        loadUserData();
+        loadPlaylist();
+        loadSong(0, false);
+        setupEventListeners();
+        setInterval(updateAnniversary, 1000 * 60 * 60); // 每小时更新一次纪念日
+        updateAnniversary();
+    };
+
+    function setupEventListeners() {
+        // 文字编辑自动保存
+        document.querySelectorAll('.editable').forEach(el => {
+            el.addEventListener('blur', function() {
+                DB.saveText(this.id, this.innerText);
+            });
+            // 恢复文字
+            const saved = DB.getText(el.id);
+            if(saved) el.innerText = saved;
+        });
+
+        // 图片上传处理
+        setupImageUpload('upload-user-bg', 'user-bg-display', 'userBg');
+        setupImageUpload('upload-user-avatar', 'user-avatar-display', 'userAvatar');
+        setupImageUpload('upload-anni-bg', 'anni-bg-display', 'anniBg');
+
+        // 音频事件
+        audio.addEventListener('timeupdate', updateProgress);
+        audio.addEventListener('ended', () => {
+            if(isLoop) { audio.play(); } else { nextSong(); }
+        });
+    }
+
+    // --- 图片上传逻辑 ---
+    function setupImageUpload(inputId, displayId, storageKey) {
+        const input = document.getElementById(inputId);
+        const display = document.getElementById(displayId);
+        
+        // 加载已保存的
+        const savedImg = DB.getText(storageKey);
+        if(savedImg) {
+            display.style.backgroundImage = `url(${savedImg})`;
+            if(storageKey === 'userAvatar') display.style.backgroundSize = 'cover';
+        }
+
+        input.addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if(file) {
+                const reader = new FileReader();
+                reader.onload = function(evt) {
+                    const result = evt.target.result;
+                    display.style.backgroundImage = `url(${result})`;
+                    if(storageKey === 'userAvatar') display.style.backgroundSize = 'cover';
+                    
+                    // 压缩存储逻辑省略，直接存Base64 (注意localStorage大小限制)
+                    try {
+                        DB.saveText(storageKey, result);
+                    } catch(e) {
+                        alert("图片太大，无法保存到本地缓存");
+                    }
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+    }
+
+    function loadUserData() {
+        // 加载纪念日日期
+        const savedDate = DB.getText('anniDate');
+        if(savedDate) calculateDays(savedDate);
+    }
+
+    // --- 纪念日逻辑 ---
+    function setAnniversaryDate() {
+        const dateStr = prompt("请输入纪念日日期 (格式: YYYY-MM-DD)", "2023-01-01");
+        if(dateStr) {
+            DB.saveText('anniDate', dateStr);
+            calculateDays(dateStr);
+        }
+    }
+
+    function calculateDays(dateStr) {
+        const start = new Date(dateStr);
+        const now = new Date();
+        const diff = now - start;
+        const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+        document.getElementById('anni-days-display').innerText = days;
+    }
+    function updateAnniversary() {
+        const savedDate = DB.getText('anniDate');
+        if(savedDate) calculateDays(savedDate);
+    }
+
+    // --- 导航逻辑 ---
+    function navigateTo(screen) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        if(screen === 'home') document.getElementById('home-screen').classList.add('active');
+        if(screen === 'music') document.getElementById('music-screen').classList.add('active');
+    }
+
+    // --- 音乐播放器逻辑 ---
+    function loadPlaylist() {
+        const container = document.getElementById('playlist-items');
+        container.innerHTML = '';
+        playlist.forEach((song, index) => {
+            const div = document.createElement('div');
+            div.className = 'song-item';
+            div.innerHTML = `
+                <img src="${song.cover || 'https://via.placeholder.com/40/000000/FFFFFF/?text=CD'}">
+                <div class="song-details" onclick="loadSong(${index}, true)">
+                    <div class="song-title">${song.name}</div>
+                    <div class="song-artist">${song.artist}</div>
+                </div>
+                <div class="delete-btn" onclick="deleteSong(${index})">删除</div>
+            `;
+            container.appendChild(div);
+        });
+    }
+
+    function loadSong(index, autoPlay) {
+        currentSongIndex = index;
+        const song = playlist[index];
+        audio.src = song.url;
+        
+        // 更新 UI
+        const coverUrl = song.cover || '';
+        document.getElementById('main-cover').src = coverUrl;
+        document.getElementById('main-title').innerText = song.name;
+        document.getElementById('main-artist').innerText = song.artist;
+        
+        // 灵动岛 UI
+        document.getElementById('island-title').innerText = song.name;
+        document.getElementById('island-artist').innerText = song.artist;
+        document.getElementById('island-cover-img').style.backgroundImage = `url(${coverUrl})`;
+        
+        if(autoPlay) {
+            audio.play();
+            isPlaying = true;
+            updatePlayBtnState();
+        }
+    }
+
+    function togglePlay(e) {
+        if(e) e.stopPropagation(); // 防止灵动岛点击事件冒泡
+        if(audio.paused) {
+            audio.play();
+            isPlaying = true;
+        } else {
+            audio.pause();
+            isPlaying = false;
+        }
+        updatePlayBtnState();
+    }
+
+    function updatePlayBtnState() {
+        const mainBtn = document.getElementById('main-play-btn');
+        const islandBtn = document.getElementById('island-play-btn');
+        const cd = document.getElementById('cd-player');
+        const wave = document.getElementById('island-wave');
+
+        if(isPlaying) {
+            mainBtn.className = 'fas fa-pause-circle play-btn-lg';
+            islandBtn.className = 'fas fa-pause';
+            cd.classList.add('playing');
+            wave.style.opacity = '1';
+        } else {
+            mainBtn.className = 'fas fa-play-circle play-btn-lg';
+            islandBtn.className = 'fas fa-play';
+            cd.classList.remove('playing');
+            wave.style.opacity = '0.3';
+        }
+    }
+
+    function nextSong(e) {
+        if(e) e.stopPropagation();
+        currentSongIndex = (currentSongIndex + 1) % playlist.length;
+        loadSong(currentSongIndex, true);
+    }
+
+    function prevSong(e) {
+        if(e) e.stopPropagation();
+        currentSongIndex = (currentSongIndex - 1 + playlist.length) % playlist.length;
+        loadSong(currentSongIndex, true);
+    }
+
+    function toggleLoop(btn) {
+        isLoop = !isLoop;
+        btn.style.color = isLoop ? 'black' : '#ccc';
+    }
+
+    function updateProgress() {
+        const percent = (audio.currentTime / audio.duration) * 100;
+        document.getElementById('progress-fill').style.width = percent + '%';
+        
+        // 时间格式化
+        const formatTime = (s) => {
+            const m = Math.floor(s / 60);
+            const sec = Math.floor(s % 60);
+            return `${m}:${sec < 10 ? '0' : ''}${sec}`;
+        };
+        
+        document.getElementById('curr-time').innerText = formatTime(audio.currentTime || 0);
+        document.getElementById('total-time').innerText = formatTime(audio.duration || 0);
+    }
+
+    function addSong() {
+        const name = document.getElementById('new-song-name').value;
+        const artist = document.getElementById('new-song-artist').value;
+        const url = document.getElementById('new-song-url').value;
+        const cover = document.getElementById('new-song-cover').value;
+
+        if(name && url) {
+            playlist.push({ name, artist, url, cover });
+            DB.save('playlist', playlist);
+            loadPlaylist();
+            document.getElementById('add-song-modal').style.display = 'none';
+        } else {
+            alert('请至少填写歌名和链接');
+        }
+    }
+
+    function deleteSong(index) {
+        if(confirm('确定删除这首歌吗？')) {
+            playlist.splice(index, 1);
+            if(playlist.length === 0) {
+                // 恢复默认
+                playlist = defaultPlaylist;
+            }
+            DB.save('playlist', playlist);
+            loadPlaylist();
+        }
+    }
+
+    // --- 灵动岛交互 ---
+    function toggleIsland() {
+        const island = document.getElementById('dynamic-island');
+        island.classList.toggle('expanded');
+    }
+
+</script>
+</body>
+</html>
